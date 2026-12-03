@@ -1,0 +1,7 @@
+flask
+python-dotenv
+pymupdf
+chromadb
+groq
+gtts
+gunicorn

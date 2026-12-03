@@ -1,0 +1,76 @@
+{% extends "base.html" %}
+{% block title %}Compare · Papyra{% endblock %}
+{% block content %}
+<main class="max-w-6xl mx-auto px-6 pb-24">
+  <section class="py-10">
+    <p class="text-xs tracking-[.25em] uppercase text-teal font-semibold mb-4">Synthesize</p>
+    <h1 class="font-serif text-4xl font-semibold tracking-tight">Compare papers. Generate a literature review.</h1>
+    <p class="text-ink/60 mt-3">Select 2 to 4 papers from your library.</p>
+  </section>
+
+  {% if papers|length >= 2 %}
+  <div class="card p-6">
+    <div class="grid sm:grid-cols-2 gap-3" id="list">
+      {% for p in papers %}
+      <label class="flex items-start gap-3 p-4 rounded-xl border border-line bg-paper hover:border-teal cursor-pointer transition">
+        <input type="checkbox" value="{{ p.id }}" class="mt-1 accent-teal">
+        <span><span class="font-medium leading-snug block">{{ p.title }}</span>
+        <span class="text-xs text-ink/50">{{ p.pages }} pages</span></span>
+      </label>
+      {% endfor %}
+    </div>
+    <div class="mt-5 flex flex-wrap items-center gap-3">
+      <select id="lang" class="rounded-xl border border-line bg-paper px-3 py-2.5 text-sm">
+        <option value="english">English</option><option value="roman_urdu">Roman Urdu</option><option value="urdu">اردو</option>
+      </select>
+      <button onclick="run('table')" class="px-5 py-2.5 rounded-xl bg-ink text-ivory text-sm font-medium hover:opacity-90 transition">📊 Compare table</button>
+      <button onclick="run('review')" class="px-5 py-2.5 rounded-xl bg-teal hover:bg-teal-dark text-white text-sm font-medium transition">📝 Literature review</button>
+      <span id="msg" class="text-sm text-ink/50"></span>
+    </div>
+  </div>
+  {% else %}
+  <div class="card p-10 text-center text-ink/55">Add at least 2 papers first. <a href="/search" class="text-teal font-medium">Search arXiv →</a></div>
+  {% endif %}
+
+  <div id="out" class="mt-8"></div>
+</main>
+
+<script>
+const $ = id => document.getElementById(id);
+const esc = s => String(s).replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const ROWS = [['problem','Problem'],['method','Method'],['dataset','Dataset'],['results','Results'],['limitations','Limitations']];
+
+document.querySelectorAll('#list input').forEach(i => i.onchange = () => {
+  if (document.querySelectorAll('#list input:checked').length > 4) { i.checked = false; $('msg').textContent = 'Maximum 4 papers.'; }
+});
+
+async function run(mode) {
+  const ids = [...document.querySelectorAll('#list input:checked')].map(i => i.value);
+  if (ids.length < 2) { $('msg').textContent = 'Select at least 2 papers.'; return; }
+  $('msg').textContent = ''; $('out').innerHTML = '<div class="shimmer h-64 rounded-2xl"></div>';
+  try {
+    const r = await fetch('/api/compare', { method: 'POST', headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({ ids, mode, lang: $('lang').value }) });
+    const d = await r.json(); if (!r.ok) throw new Error(d.error);
+    mode === 'table' ? table(d.papers || []) : review(d.review || '');
+  } catch (e) { $('out').innerHTML = `<p class="text-red-700 text-sm">Error: ${esc(e.message)}</p>`; }
+}
+
+function table(ps) {
+  $('out').innerHTML = `<div class="card overflow-x-auto fade-in"><table class="w-full text-sm min-w-[640px]">
+    <thead><tr class="bg-ink text-ivory"><th class="p-4 text-left w-32"></th>
+      ${ps.map(p => `<th class="p-4 text-left font-serif font-semibold">${esc(p.title)}</th>`).join('')}</tr></thead>
+    <tbody>${ROWS.map(([k, label]) => `<tr class="border-t border-line align-top">
+      <td class="p-4 font-semibold text-teal-dark">${label}</td>
+      ${ps.map(p => `<td class="p-4 leading-relaxed text-ink/80">${esc(p[k] || '—')}</td>`).join('')}</tr>`).join('')}
+    </tbody></table></div>`;
+}
+
+function review(md) {
+  $('out').innerHTML = `<div class="card p-8 fade-in max-w-3xl">
+    <p class="text-xs tracking-[.2em] uppercase text-teal font-semibold mb-3">Literature review</p>
+    <div id="rv" class="prose-a leading-relaxed">${DOMPurify.sanitize(marked.parse(md))}</div>
+    <button onclick="navigator.clipboard.writeText($('rv').innerText); this.textContent='Copied ✓'" class="mt-4 text-sm text-ink/50 hover:text-teal">Copy text</button></div>`;
+}
+</script>
+{% endblock %}

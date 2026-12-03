@@ -1,0 +1,91 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{% block title %}Papyra · AI Research Paper Assistant{% endblock %}</title>
+  <script>
+    if (localStorage.getItem('theme') === 'dark') document.documentElement.classList.add('dark');
+  </script>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,400;9..144,600;9..144,700&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script>
+    tailwind.config = { theme: { extend: {
+      colors: {
+        ivory: 'rgb(var(--ivory) / <alpha-value>)',
+        paper: 'rgb(var(--paper) / <alpha-value>)',
+        ink:   'rgb(var(--ink) / <alpha-value>)',
+        line:  'rgb(var(--line) / <alpha-value>)',
+        teal: { DEFAULT: 'rgb(var(--teal) / <alpha-value>)',
+                soft: 'rgb(var(--tealsoft) / <alpha-value>)',
+                dark: 'rgb(var(--tealdark) / <alpha-value>)' }
+      },
+      fontFamily: { serif:['Fraunces','serif'], sans:['Inter','sans-serif'] }
+    }}}
+  </script>
+  <script src="https://cdn.jsdelivr.net/npm/marked@12.0.2/marked.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/dompurify@3.1.6/dist/purify.min.js"></script>
+  <style>
+    :root {
+      --ivory:246 242 234; --paper:251 249 244; --ink:31 35 38; --line:228 221 207;
+      --teal:15 118 110; --tealsoft:215 236 232; --tealdark:11 90 84; --glow:239 230 211;
+    }
+    html.dark {
+      --ivory:16 19 21; --paper:25 29 32; --ink:236 232 223; --line:50 57 61;
+      --teal:38 160 149; --tealsoft:22 54 51; --tealdark:120 208 198; --glow:30 36 38;
+    }
+    body { background:rgb(var(--ivory)); color:rgb(var(--ink)); font-family:Inter,sans-serif;
+      background-image: radial-gradient(900px 420px at 88% -10%, rgb(var(--tealsoft)) 0%, transparent 60%),
+                        radial-gradient(700px 320px at -5% 8%, rgb(var(--glow)) 0%, transparent 60%);
+      transition: background-color .3s, color .3s; }
+    .card { background:rgb(var(--paper)); border:1px solid rgb(var(--line)); border-radius:20px;
+      box-shadow: 0 12px 32px -14px rgba(0,0,0,.22); }
+    .seg button { transition:all .2s; } .seg button.on { background:rgb(var(--ink)); color:rgb(var(--paper)); }
+    .prose-a p { margin:.55rem 0; line-height:1.75; }
+    .prose-a ul { list-style:disc; padding-left:1.25rem; margin:.5rem 0; }
+    .prose-a ol { list-style:decimal; padding-left:1.25rem; margin:.5rem 0; }
+    .prose-a strong { font-weight:600; }
+    .cite { display:inline-flex; align-items:center; padding:1px 8px; margin:0 2px; border-radius:999px;
+      background:rgb(var(--tealsoft)); color:rgb(var(--tealdark)); font-size:11px; font-weight:600; cursor:pointer; transition:.15s; }
+    .cite:hover { background:rgb(var(--teal)); color:#fff; }
+    .dot { animation:b 1.2s infinite ease-in-out; } .dot:nth-child(2){animation-delay:.15s} .dot:nth-child(3){animation-delay:.3s}
+    @keyframes b { 0%,80%,100%{transform:scale(.5);opacity:.4} 40%{transform:scale(1);opacity:1} }
+    .fade-in { animation:f .4s ease both } @keyframes f { from{opacity:.55;transform:translateY(6px)} to{opacity:1;transform:none} }
+    .shimmer { background:linear-gradient(90deg, rgb(var(--line)/.5) 25%, rgb(var(--line)/.9) 50%, rgb(var(--line)/.5) 75%); background-size:200% 100%; animation:sh 1.3s infinite; }
+    @keyframes sh { to { background-position:-200% 0 } }
+    .tab { padding:8px 16px; border-radius:12px; font-size:14px; font-weight:500; color:rgb(var(--ink)/.6); transition:.2s; white-space:nowrap; }
+    .tab:hover { color:rgb(var(--ink)); } .tab.on { background:rgb(var(--ink)); color:rgb(var(--paper)); }
+    ::-webkit-scrollbar { width:8px } ::-webkit-scrollbar-thumb { background:rgb(var(--line)); border-radius:8px }
+    html.dark button.bg-teal:hover { background:rgb(30 135 125) !important; }
+    html.dark .\!bg-red-50 { background:#3a1d1d !important; }
+    html.dark .text-red-700 { color:#f19a9a; }
+  </style>
+</head>
+<body class="min-h-screen">
+  <header class="max-w-[1600px] mx-auto px-6 py-5 flex items-center justify-between">
+    <a href="/" class="flex items-center gap-2.5">
+      <span class="w-9 h-9 rounded-xl bg-ink text-ivory grid place-items-center font-serif text-lg">P</span>
+      <span class="font-serif text-xl font-semibold tracking-tight">Papyra</span>
+    </a>
+    <nav class="flex items-center gap-1 text-sm font-medium">
+      <a href="/" class="px-3 py-2 rounded-xl hover:bg-paper transition">Library</a>
+      <a href="/search" class="px-3 py-2 rounded-xl hover:bg-paper transition">Search arXiv</a>
+      <a href="/compare" class="px-3 py-2 rounded-xl hover:bg-paper transition">Compare</a>
+      <button id="themeBtn" aria-label="Toggle dark mode"
+        class="ml-2 w-10 h-10 rounded-xl border border-line bg-paper hover:border-teal transition grid place-items-center">🌙</button>
+    </nav>
+  </header>
+  {% block content %}{% endblock %}
+  <script>
+    const root = document.documentElement, tb = document.getElementById('themeBtn');
+    const paint = () => tb.textContent = root.classList.contains('dark') ? '☀️' : '🌙';
+    paint();
+    tb.onclick = () => {
+      root.classList.toggle('dark');
+      localStorage.setItem('theme', root.classList.contains('dark') ? 'dark' : 'light');
+      paint();
+    };
+  </script>
+</body>
+</html>

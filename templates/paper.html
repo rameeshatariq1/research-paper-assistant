@@ -1,0 +1,392 @@
+{% extends "base.html" %}
+{% block title %}{{ p.title }} · Papyra{% endblock %}
+{% block content %}
+<main class="max-w-[1600px] mx-auto px-6 pb-6">
+
+  <div class="flex flex-wrap items-center justify-between gap-3 mb-4">
+    <div class="min-w-0">
+      <a href="/" class="text-sm text-ink/60 hover:text-teal">← Library</a>
+      <h1 class="font-serif text-xl font-semibold leading-snug truncate max-w-3xl">{{ p.title }}</h1>
+    </div>
+    <div class="flex flex-wrap gap-3">
+      <div id="level" class="seg flex gap-1 p-1 rounded-xl bg-paper border border-line text-sm">
+        <button data-v="beginner" class="px-3 py-1.5 rounded-lg">Beginner</button>
+        <button data-v="student" class="px-3 py-1.5 rounded-lg on">Student</button>
+        <button data-v="expert" class="px-3 py-1.5 rounded-lg">Expert</button>
+      </div>
+      <div id="lang" class="seg flex gap-1 p-1 rounded-xl bg-paper border border-line text-sm">
+        <button data-v="english" class="px-3 py-1.5 rounded-lg on">English</button>
+        <button data-v="roman_urdu" class="px-3 py-1.5 rounded-lg">Roman Urdu</button>
+        <button data-v="urdu" class="px-3 py-1.5 rounded-lg">اردو</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="grid lg:grid-cols-2 gap-5">
+
+    <!-- LEFT: AI workspace -->
+    <section class="card flex flex-col h-[calc(100vh-10rem)] min-h-[560px] overflow-hidden">
+      <div class="px-4 py-3 border-b border-line flex gap-1 overflow-x-auto" id="tabs">
+        <button class="tab on" data-t="chat">💬 Chat</button>
+        <button class="tab" data-t="summary">🧾 Summary</button>
+        <button class="tab" data-t="glossary">📖 Key Terms</button>
+        <button class="tab" data-t="quiz">🎯 Quiz</button>
+        <button class="tab" data-t="cite">📚 Cite</button>
+      </div>
+
+      <!-- Chat -->
+      <div id="pane-chat" class="flex-1 flex flex-col min-h-0">
+        <div id="msgs" class="flex-1 overflow-y-auto px-6 py-6 space-y-6">
+          <div class="fade-in max-w-xl">
+            <p class="font-serif text-2xl font-semibold">Ask this paper anything.</p>
+            <p class="text-ink/60 mt-1">Answers come only from the PDF. Click a page tag to jump to the source.</p>
+            <div class="flex flex-wrap gap-2 mt-4 text-sm">
+              {% for s in ['What problem does this paper solve?','Which method and dataset are used?','What are the main results?','What are the limitations?'] %}
+              <button class="sugg px-3 py-2 rounded-xl border border-line bg-paper hover:border-teal hover:bg-teal-soft/50 transition">{{ s }}</button>
+              {% endfor %}
+            </div>
+          </div>
+        </div>
+        <div class="p-4 border-t border-line bg-ivory/60">
+          <div class="flex gap-3 items-end">
+            <textarea id="q" rows="1" placeholder="Ask a question about the paper…"
+              class="flex-1 resize-none rounded-2xl border border-line bg-paper px-4 py-3 outline-none focus:border-teal focus:ring-4 focus:ring-teal-soft transition"></textarea>
+            <button id="send" class="h-12 px-6 rounded-2xl bg-teal hover:bg-teal-dark text-white font-medium transition disabled:opacity-50">Ask</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Summary -->
+      <div id="pane-summary" class="hidden flex-1 overflow-y-auto p-6"></div>
+      <!-- Glossary -->
+      <div id="pane-glossary" class="hidden flex-1 overflow-y-auto p-6"></div>
+      <!-- Quiz -->
+      <div id="pane-quiz" class="hidden flex-1 overflow-y-auto p-6"></div>
+      <!-- Cite -->
+      <div id="pane-cite" class="hidden flex-1 overflow-y-auto p-6"></div>
+    </section>
+
+    <!-- RIGHT: PDF viewer -->
+    <section class="card h-[calc(100vh-10rem)] min-h-[560px] overflow-hidden flex flex-col">
+      <div class="px-5 py-3 border-b border-line flex items-center justify-between">
+        <div class="flex items-center gap-2"><span class="w-2 h-2 rounded-full bg-teal"></span>
+          <span class="text-sm font-medium">Original paper</span></div>
+        <span id="pgTag" class="text-xs text-ink/50">{{ p.pages }} pages</span>
+      </div>
+      <iframe id="pdf" src="/pdf/{{ p.id }}" class="flex-1 w-full bg-white"></iframe>
+    </section>
+  </div>
+</main>
+
+<script id="paper-data" type="application/json">{{ {'title': p['title'] or '', 'authors': p['authors'] or '', 'year': p['year'] or '', 'venue': p['venue'] or '', 'url': p['url'] or ''} | tojson }}</script>
+<script>
+const PID = "{{ p.id }}";
+const PAPER = JSON.parse(document.getElementById('paper-data').textContent);
+let level = 'student', lang = 'english', history = [];
+const cache = {};
+const $ = id => document.getElementById(id);
+const esc = s => String(s).replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+
+/* ---------- settings ---------- */
+function seg(id, set) {
+  document.querySelectorAll(`#${id} button`).forEach(b => b.onclick = () => {
+    document.querySelectorAll(`#${id} button`).forEach(x => x.classList.remove('on'));
+    b.classList.add('on'); set(b.dataset.v);
+    if (id === 'level' || id === 'lang') { delete cache.summary; delete cache.glossary; delete cache.quiz; }
+  });
+}
+seg('level', v => level = v); seg('lang', v => lang = v);
+
+/* ---------- PDF jump ---------- */
+function goPage(n) {
+  $('pdf').src = `/pdf/${PID}?t=${Date.now()}#page=${n}`;
+  $('pgTag').textContent = `Page ${n}`;
+}
+document.addEventListener('click', e => {
+  const c = e.target.closest('.cite'); if (c) goPage(c.dataset.p);
+});
+const withCites = html => html.replace(/\(\s*p{1,2}\.\s*(\d+)(?:\s*[-–,]\s*\d+)*\s*\)/gi,
+  (m, n) => `<button class="cite" data-p="${n}">📄 p. ${n}</button>`);
+
+/* ---------- tabs ---------- */
+document.querySelectorAll('#tabs .tab').forEach(t => t.onclick = () => {
+  document.querySelectorAll('#tabs .tab').forEach(x => x.classList.remove('on')); t.classList.add('on');
+  ['chat','summary','glossary','quiz','cite'].forEach(k => {
+    const el = $('pane-' + k);
+    el.classList.toggle('hidden', k !== t.dataset.t);
+    if (k === 'chat') el.classList.toggle('flex', k === t.dataset.t);
+  });
+  if (t.dataset.t === 'cite') renderCite();
+  else if (t.dataset.t !== 'chat') load(t.dataset.t);
+});
+
+function skeleton() {
+  return `<div class="space-y-4">${'<div class="shimmer h-24 rounded-2xl"></div>'.repeat(4)}</div>`;
+}
+function intro(icon, title, text) {
+  return `<div class="text-center py-16 fade-in">
+    <div class="text-4xl mb-3">${icon}</div>
+    <h3 class="font-serif text-2xl font-semibold">${title}</h3>
+    <p class="text-ink/60 mt-2 max-w-sm mx-auto">${text}</p>
+    <button onclick="load(window.__k, true)" class="mt-6 px-6 py-3 rounded-2xl bg-teal hover:bg-teal-dark text-white font-medium transition">Generate</button></div>`;
+}
+const META = {
+  summary:  ['🧾','Structured summary','Problem, method, dataset, results and limitations, with page references.'],
+  glossary: ['📖','Key terms','The 8 most important terms explained simply.'],
+  quiz:     ['🎯','Test yourself','5 multiple-choice questions generated from this paper.'],
+};
+
+async function load(kind, go) {
+  window.__k = kind;
+  const pane = $('pane-' + kind);
+  if (cache[kind]) return render(kind, cache[kind]);
+  if (!go) { pane.innerHTML = intro(...META[kind]); return; }
+  pane.innerHTML = skeleton();
+  try {
+    const r = await fetch(`/api/task/${kind}/${PID}`, { method:'POST', headers:{'Content-Type':'application/json'},
+      body: JSON.stringify({ level, lang }) });
+    const d = await r.json(); if (!r.ok) throw new Error(d.error);
+    cache[kind] = d; render(kind, d);
+  } catch (e) {
+    pane.innerHTML = `<p class="text-red-700 text-sm">Error: ${esc(e.message)}</p>
+      <button onclick="load('${kind}', true)" class="mt-3 px-4 py-2 rounded-xl border border-line">Retry</button>`;
+  }
+}
+
+function pageChips(pages) {
+  return (pages || []).filter(Boolean).map(n => `<button class="cite" data-p="${n}">📄 p. ${n}</button>`).join('');
+}
+
+function render(kind, d) {
+  const pane = $('pane-' + kind);
+  if (kind === 'summary') {
+    pane.innerHTML = `<div class="fade-in space-y-4">
+      <div class="rounded-2xl bg-ink text-ivory p-6">
+        <p class="text-xs tracking-[.2em] uppercase text-teal-soft mb-2">TL;DR</p>
+        <p class="font-serif text-lg leading-relaxed">${esc(d.tldr || '')}</p>
+      </div>
+      <div class="grid sm:grid-cols-2 gap-4">
+        ${(d.sections || []).map(s => `
+          <div class="rounded-2xl border border-line bg-paper p-5">
+            <h4 class="font-serif font-semibold text-teal-dark">${esc(s.title)}</h4>
+            <p class="text-sm text-ink/80 leading-relaxed mt-2">${esc(s.content)}</p>
+            <div class="mt-3">${pageChips(s.pages)}</div>
+          </div>`).join('')}
+      </div>
+            <div class="flex gap-4">
+        <button onclick="speak(document.getElementById('pane-summary').innerText, this)" class="tts text-sm text-ink/50 hover:text-teal">🔊 Listen</button>
+        <button onclick="delete cache.summary; load('summary', true)" class="text-sm text-ink/50 hover:text-teal">↻ Regenerate</button>
+      </div>
+    </div>`;
+  }
+  if (kind === 'glossary') {
+    pane.innerHTML = `<div class="fade-in space-y-3">
+      ${(d.terms || []).map(t => `
+        <div class="rounded-2xl border border-line bg-paper p-5">
+          <div class="flex items-center justify-between gap-3">
+            <h4 class="font-serif font-semibold text-lg">${esc(t.term)}</h4>${pageChips([t.page])}
+          </div>
+          <p class="text-sm text-ink/75 leading-relaxed mt-1">${esc(t.definition)}</p>
+        </div>`).join('')}
+      <button onclick="delete cache.glossary; load('glossary', true)" class="text-sm text-ink/50 hover:text-teal">↻ Regenerate</button>
+    </div>`;
+  }
+  if (kind === 'quiz') renderQuiz(pane, d.questions || []);
+}
+
+function renderQuiz(pane, qs) {
+  let score = 0, done = 0;
+  pane.innerHTML = `<div class="fade-in space-y-5">
+    <div class="flex items-center justify-between"><h3 class="font-serif text-xl font-semibold">Quiz</h3>
+      <span id="score" class="text-sm px-3 py-1 rounded-full bg-teal-soft text-teal-dark font-semibold">Score 0 / ${qs.length}</span></div>
+    ${qs.map((q, i) => `
+      <div class="rounded-2xl border border-line bg-paper p-5" data-i="${i}">
+        <p class="font-medium"><span class="text-teal font-serif mr-1">${i + 1}.</span>${esc(q.q)}</p>
+        <div class="mt-3 space-y-2">
+          ${q.options.map((o, j) => `<button data-j="${j}" class="opt w-full text-left px-4 py-2.5 rounded-xl border border-line hover:border-teal transition text-sm">${esc(o)}</button>`).join('')}
+        </div>
+        <div class="exp hidden mt-3 text-sm text-ink/70 border-l-2 border-teal pl-3">${esc(q.explain || '')} ${pageChips([q.page])}</div>
+      </div>`).join('')}
+    <button onclick="delete cache.quiz; load('quiz', true)" class="text-sm text-ink/50 hover:text-teal">↻ New quiz</button></div>`;
+  pane.querySelectorAll('[data-i]').forEach(card => {
+    const q = qs[+card.dataset.i];
+    card.querySelectorAll('.opt').forEach(b => b.onclick = () => {
+      if (card.dataset.done) return; card.dataset.done = 1; done++;
+      const j = +b.dataset.j, ok = j === q.answer; if (ok) score++;
+      card.querySelectorAll('.opt').forEach(x => {
+        x.disabled = true;
+        if (+x.dataset.j === q.answer) x.className += ' !bg-teal-soft !border-teal';
+      });
+      if (!ok) b.className += ' !bg-red-50 !border-red-400';
+      card.querySelector('.exp').classList.remove('hidden');
+      $('score').textContent = `Score ${score} / ${qs.length}`;
+    });
+  });
+}
+
+/* ---------- citations ---------- */
+function parseAuthors(s) {
+  return s.split(/;|\n/).map(x => x.trim()).filter(Boolean).map(n => {
+    if (n.includes(',')) { const [l, f] = n.split(',').map(x => x.trim()); return { l, f: f || '' }; }
+    const p = n.split(/\s+/); return { l: p.pop(), f: p.join(' ') };
+  });
+}
+const ini = f => f.split(/[\s-]+/).filter(Boolean).map(x => x[0].toUpperCase() + '.').join(' ');
+const joinA = (a, last) => a.length > 1 ? a.slice(0, -1).join(', ') + last + a[a.length - 1] : (a[0] || '');
+
+const apa = m => {
+  const a = parseAuthors(m.authors).map(x => `${x.l}, ${ini(x.f)}`.trim());
+  return `${joinA(a, ', & ')} (${m.year || 'n.d.'}). ${m.title}. ${m.venue ? m.venue + '. ' : ''}${m.url || ''}`.trim();
+};
+const ieee = m => {
+  const a = parseAuthors(m.authors).map(x => `${ini(x.f)} ${x.l}`.trim());
+  return `${joinA(a, ', and ')}, "${m.title}," ${m.venue ? m.venue + ', ' : ''}${m.year || ''}.${m.url ? ' [Online]. Available: ' + m.url : ''}`;
+};
+const bib = m => {
+  const a = parseAuthors(m.authors);
+  const key = ((a[0] ? a[0].l : 'paper').replace(/\W/g, '') + (m.year || '')).toLowerCase();
+  return `@article{${key},\n  title={${m.title}},\n  author={${a.map(x => x.l + ', ' + x.f).join(' and ')}},\n  year={${m.year || ''}},\n  journal={${m.venue || ''}},\n  url={${m.url || ''}}\n}`;
+};
+
+function renderCite() {
+  const fields = ['title', 'authors', 'year', 'venue', 'url'];
+  $('pane-cite').innerHTML = `<div class="fade-in space-y-4">
+    <h3 class="font-serif text-xl font-semibold">Citation generator</h3>
+    <div class="grid gap-3">${fields.map(k => `
+      <label class="text-xs font-semibold text-ink/60">${k.toUpperCase()}${k === 'authors' ? ' (separate with ;)' : ''}
+        <input data-k="${k}" value="${esc(window.__m ? window.__m[k] : PAPER[k])}" oninput="paintCites()"
+          class="mt-1 w-full rounded-xl border border-line bg-paper px-3 py-2 text-sm font-normal text-ink outline-none focus:border-teal"></label>`).join('')}
+    </div>
+    <button id="auto" onclick="autoFill()" class="px-4 py-2 rounded-xl border border-line text-sm hover:border-teal transition">✨ Auto-fill from PDF</button>
+    <div id="cites" class="space-y-3"></div></div>`;
+  paintCites();
+}
+function curMeta() {
+  const m = {}; document.querySelectorAll('#pane-cite [data-k]').forEach(i => m[i.dataset.k] = i.value.trim());
+  window.__m = m; return m;
+}
+function paintCites() {
+  const m = curMeta();
+  window.__cites = [apa(m), ieee(m), bib(m)];
+  $('cites').innerHTML = ['APA 7', 'IEEE', 'BibTeX'].map((n, i) => `
+    <div class="rounded-2xl border border-line bg-paper p-4">
+      <div class="flex justify-between items-center mb-2">
+        <span class="text-xs font-semibold tracking-widest uppercase text-teal">${n}</span>
+        <button onclick="navigator.clipboard.writeText(window.__cites[${i}]); this.textContent='Copied ✓'" class="text-xs text-ink/50 hover:text-teal">Copy</button></div>
+      <pre class="whitespace-pre-wrap break-words text-sm font-sans text-ink/80">${esc(window.__cites[i])}</pre></div>`).join('');
+}
+async function autoFill() {
+  const b = $('auto'); b.textContent = 'Reading first page…'; b.disabled = true;
+  try {
+    const r = await fetch(`/api/meta/${PID}`, { method: 'POST' });
+    const d = await r.json(); if (!r.ok) throw new Error(d.error);
+    window.__m = { ...curMeta(), ...Object.fromEntries(Object.entries(d).filter(([, v]) => v)) };
+    renderCite();
+  } catch (e) { b.textContent = 'Failed: ' + e.message; b.disabled = false; }
+}
+
+/* ---------- text to speech ---------- */
+let speakingBtn = null, audio = null;
+
+function stopSpeech() {
+  if (window.speechSynthesis) speechSynthesis.cancel();
+  if (audio) { audio.pause(); audio = null; }
+  document.querySelectorAll('.tts').forEach(b => b.textContent = '🔊 Listen');
+  speakingBtn = null;
+}
+
+async function speak(text, btn) {
+  const wasThis = speakingBtn === btn;
+  stopSpeech();
+  if (wasThis) return;
+
+  const clean = text.replace(/📄\s*(Page|p\.)\s*\d+/g, '').slice(0, 1500);
+  speakingBtn = btn;
+
+  // Urdu: server voice (works on every device)
+  if (lang === 'urdu') {
+    btn.textContent = '⏳ Loading…';
+    try {
+      const r = await fetch('/api/tts', { method: 'POST', headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({ text: clean, lang }) });
+      if (!r.ok) throw new Error('Voice service unavailable');
+      const blob = await r.blob();
+      if (speakingBtn !== btn) return;            // user pressed stop meanwhile
+      audio = new Audio(URL.createObjectURL(blob));
+      audio.onended = stopSpeech;
+      btn.textContent = '⏹ Stop';
+      audio.play();
+    } catch (e) { stopSpeech(); alert('Urdu voice failed: ' + e.message); }
+    return;
+  }
+
+  // English / Roman Urdu: browser voice
+  if (!window.speechSynthesis) { stopSpeech(); alert('Text-to-speech is not supported in this browser.'); return; }
+  const code = lang === 'roman_urdu' ? 'en-IN' : 'en-US';
+  const u = new SpeechSynthesisUtterance(clean);
+  u.lang = code;
+  const v = speechSynthesis.getVoices().find(v => v.lang.replace('_', '-').startsWith(code));
+  if (v) u.voice = v;
+  u.onend = u.onerror = stopSpeech;
+  btn.textContent = '⏹ Stop';
+  speechSynthesis.speak(u);
+}
+window.addEventListener('beforeunload', stopSpeech);
+
+
+/* ---------- chat ---------- */
+const msgs = $('msgs'), q = $('q'), send = $('send');
+document.querySelectorAll('.sugg').forEach(b => b.onclick = () => { q.value = b.textContent; ask(); });
+q.addEventListener('keydown', e => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); ask(); } });
+send.onclick = ask;
+const scrollDown = () => msgs.scrollTo({ top: msgs.scrollHeight, behavior: 'smooth' });
+
+function userBubble(t) {
+  msgs.insertAdjacentHTML('beforeend',
+    `<div class="fade-in flex justify-end"><div class="max-w-[80%] bg-ink text-ivory rounded-2xl rounded-br-md px-4 py-3">${esc(t)}</div></div>`);
+  scrollDown();
+}
+function loader() {
+  const el = document.createElement('div');
+  el.className = 'fade-in flex gap-1.5 px-2 py-3';
+  el.innerHTML = '<span class="dot w-2 h-2 rounded-full bg-teal"></span><span class="dot w-2 h-2 rounded-full bg-teal"></span><span class="dot w-2 h-2 rounded-full bg-teal"></span>';
+  msgs.appendChild(el); scrollDown(); return el;
+}
+function botBubble(reply, sources) {
+  const html = withCites(DOMPurify.sanitize(marked.parse(reply)));
+  const src = (sources || []).map(s => `
+    <div class="max-w-full">
+      <button class="cite" data-p="${s.page}">📄 Page ${s.page}</button>
+      <p class="mt-1 text-xs text-ink/55 border-l-2 border-teal pl-3 italic line-clamp-2">${esc(s.snippet)}</p>
+    </div>`).join('');
+  const id = 'b' + Date.now();
+  msgs.insertAdjacentHTML('beforeend', `
+    <div class="fade-in max-w-[92%]">
+      <div id="${id}" class="prose-a text-[15px]">${html}</div>
+      ${src ? `<div class="mt-3 space-y-2"><p class="text-[11px] uppercase tracking-widest text-ink/40">Sources</p>${src}</div>` : ''}
+      <div class="mt-3 flex gap-4">
+        <button onclick="speak(document.getElementById('${id}').innerText, this)" class="tts text-xs text-ink/50 hover:text-teal">🔊 Listen</button>
+        <button onclick="navigator.clipboard.writeText(document.getElementById('${id}').innerText); this.textContent='Copied ✓'"
+          class="text-xs text-ink/50 hover:text-teal">Copy answer</button>
+      </div>
+    </div>`);
+  scrollDown();
+}
+
+async function ask() {
+  const text = q.value.trim(); if (!text) return;
+  q.value = ''; send.disabled = true; userBubble(text);
+  const l = loader();
+  try {
+    const r = await fetch(`/api/chat/${PID}`, { method:'POST', headers:{'Content-Type':'application/json'},
+      body: JSON.stringify({ question:text, level, lang, history }) });
+    const d = await r.json(); l.remove();
+    if (!r.ok) throw new Error(d.error);
+    botBubble(d.reply, d.sources);
+    if (d.sources && d.sources[0]) goPage(d.sources[0].page);
+    history.push({role:'user', content:text}, {role:'assistant', content:d.reply});
+  } catch (e) { l.remove(); botBubble('⚠️ Error: ' + e.message); }
+  send.disabled = false; q.focus();
+}
+</script>
+{% endblock %}
