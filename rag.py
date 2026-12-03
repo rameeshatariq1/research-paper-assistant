@@ -28,8 +28,9 @@ def index(pid, pages):
             docs.append(c)
             metas.append({"page": pg})
             ids.append(f"{pid}-{pg}-{j}")
-    embs = embed(docs)
-    col.add(ids=ids, documents=docs, metadatas=metas, embeddings=embs)
+    for i in range(0, len(docs), 24):
+        s = slice(i, i + 24)
+        col.add(ids=ids[s], documents=docs[s], metadatas=metas[s], embeddings=embed(docs[s]))
     return len(docs)
 
 def retrieve(pid, q, k=5):
