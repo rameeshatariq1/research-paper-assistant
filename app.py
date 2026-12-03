@@ -87,8 +87,8 @@ def pdf(pid):
 def delete(pid):
     with db() as c:
         c.execute("DELETE FROM papers WHERE id=?", (pid,))
+        rag.delete(pid)
     try:
-        rag.client.delete_collection(f"p_{pid}")
         os.remove(os.path.join(UPLOAD, f"{pid}.pdf"))
     except Exception:
         pass
